@@ -402,7 +402,7 @@ func (conn *Conn) inWorker() {
 				// anything but to shut down all stuff and returns errors to all
 				// pending replies.
 				conn.Close()
-				conn.calls.finalizeAllWithError(sequenceGen, err)
+				conn.calls.finalizeAllWithError(conn.serialGen, sequenceGen, err)
 				return
 			}
 			// invalid messages are ignored
@@ -579,11 +579,19 @@ func (conn *Conn) send(ctx context.Context, msg *Message, ch chan *Call) *Call {
 		if ctx.Err() != nil {
 			// short path: don't even send the message if context already cancelled
 			conn.calls.handleSendError(msg, ctx.Err())
+			conn.serialGen.RetireSerial(msg.serial)
 			return call
 		}
 		go func() {
 			<-ctx.Done()
 			conn.calls.handleSendError(msg, ctx.Err())
+			// handleSendError only removes the call from the tracker and wakes the
+			// caller up; it does not return the serial. The serial is normally
+			// retired in sendMessageAndIfClosed when the send fails, which is not
+			// reached on this path. Retire it here as well, otherwise it stays in
+			// serialUsed forever whenever the peer accepts the message but never
+			// replies (a dead object, a hung peer, ...) and the context expires.
+			conn.serialGen.RetireSerial(msg.serial)
 		}()
 		// error is handled in handleSendError
 		_ = conn.sendMessageAndIfClosed(msg, func() {
@@ -1001,14 +1009,26 @@ func (tracker *callTracker) finalizeWithError(sn uint32, sequence Sequence, err 
 	}
 }
 
-func (tracker *callTracker) finalizeAllWithError(sequenceGen *sequenceGenerator, err error) {
+func (tracker *callTracker) finalizeAllWithError(serialGen SerialGenerator, sequenceGen *sequenceGenerator, err error) {
 	tracker.lck.Lock()
 	closedCalls := make([]*Call, 0, len(tracker.calls))
+	closedSerials := make([]uint32, 0, len(tracker.calls))
 	for sn := range tracker.calls {
 		closedCalls = append(closedCalls, tracker.calls[sn])
+		closedSerials = append(closedSerials, sn)
 	}
 	tracker.calls = map[uint32]*Call{}
 	tracker.lck.Unlock()
+
+	// The calls were dropped from the tracker, so the serials they still hold
+	// must be retired here. handleSendError does nothing for a serial that is no
+	// longer tracked, so without this the serials leak permanently.
+	if serialGen != nil {
+		for _, sn := range closedSerials {
+			serialGen.RetireSerial(sn)
+		}
+	}
+
 	for _, call := range closedCalls {
 		call.Err = err
 		call.ResponseSequence = sequenceGen.next()
