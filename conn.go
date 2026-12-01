@@ -434,9 +434,13 @@ func (conn *Conn) inWorker() {
 		sequence := sequenceGen.next()
 		switch msg.Type {
 		case TypeError:
-			conn.serialGen.RetireSerial(conn.calls.handleDBusError(sequence, msg))
+			if serial := conn.calls.handleDBusError(sequence, msg); serial != 0 {
+				conn.serialGen.RetireSerial(serial)
+			}
 		case TypeMethodReply:
-			conn.serialGen.RetireSerial(conn.calls.handleReply(sequence, msg))
+			if serial := conn.calls.handleReply(sequence, msg); serial != 0 {
+				conn.serialGen.RetireSerial(serial)
+			}
 		case TypeSignal:
 			conn.handleSignal(sequence, msg)
 		case TypeMethodCall:
@@ -447,14 +451,21 @@ func (conn *Conn) inWorker() {
 }
 
 func (conn *Conn) handleSignal(sequence Sequence, msg *Message) {
-	iface := msg.Headers[FieldInterface].value.(string)
-	member := msg.Headers[FieldMember].value.(string)
+	iface, ifaceOK := msg.Headers[FieldInterface].value.(string)
+	member, memberOK := msg.Headers[FieldMember].value.(string)
+	path, pathOK := msg.Headers[FieldPath].value.(ObjectPath)
+	if !ifaceOK || !memberOK || !pathOK || !path.IsValid() {
+		return
+	}
 	// as per http://dbus.freedesktop.org/doc/dbus-specification.html ,
 	// sender is optional for signals.
 	sender, _ := msg.Headers[FieldSender].value.(string)
 	if iface == "org.freedesktop.DBus" && sender == "org.freedesktop.DBus" {
 		switch member {
 		case "NameLost":
+			if len(msg.Body) == 0 {
+				return
+			}
 			// If we lost the name on the bus, remove it from our
 			// tracking list.
 			name, ok := msg.Body[0].(string)
@@ -463,6 +474,9 @@ func (conn *Conn) handleSignal(sequence Sequence, msg *Message) {
 			}
 			conn.names.loseName(name)
 		case "NameAcquired":
+			if len(msg.Body) == 0 {
+				return
+			}
 			// If we acquired the name on the bus, add it to our
 			// tracking list.
 			name, ok := msg.Body[0].(string)
@@ -474,7 +488,7 @@ func (conn *Conn) handleSignal(sequence Sequence, msg *Message) {
 	}
 	signal := &Signal{
 		Sender:   sender,
-		Path:     msg.Headers[FieldPath].value.(ObjectPath),
+		Path:     path,
 		Name:     iface + "." + member,
 		Body:     msg.Body,
 		Sequence: sequence,
@@ -939,9 +953,12 @@ func (tracker *callTracker) track(sn uint32, call *Call) {
 }
 
 func (tracker *callTracker) handleReply(sequence Sequence, msg *Message) uint32 {
-	serial := msg.Headers[FieldReplySerial].value.(uint32)
+	serial, ok := msg.Headers[FieldReplySerial].value.(uint32)
+	if !ok || serial == 0 {
+		return 0
+	}
 	tracker.lck.RLock()
-	_, ok := tracker.calls[serial]
+	_, ok = tracker.calls[serial]
 	tracker.lck.RUnlock()
 	if ok {
 		tracker.finalizeWithBody(serial, sequence, msg.Body)
@@ -950,12 +967,15 @@ func (tracker *callTracker) handleReply(sequence Sequence, msg *Message) uint32 
 }
 
 func (tracker *callTracker) handleDBusError(sequence Sequence, msg *Message) uint32 {
-	serial := msg.Headers[FieldReplySerial].value.(uint32)
+	serial, hasSerial := msg.Headers[FieldReplySerial].value.(uint32)
+	name, hasName := msg.Headers[FieldErrorName].value.(string)
+	if !hasSerial || serial == 0 || !hasName || name == "" {
+		return 0
+	}
 	tracker.lck.RLock()
 	_, ok := tracker.calls[serial]
 	tracker.lck.RUnlock()
 	if ok {
-		name, _ := msg.Headers[FieldErrorName].value.(string)
 		tracker.finalizeWithError(serial, sequence, Error{name, msg.Body})
 	}
 	return serial
