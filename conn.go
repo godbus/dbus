@@ -447,8 +447,12 @@ func (conn *Conn) inWorker() {
 }
 
 func (conn *Conn) handleSignal(sequence Sequence, msg *Message) {
-	iface := msg.Headers[FieldInterface].value.(string)
-	member := msg.Headers[FieldMember].value.(string)
+	iface, ifaceOK := msg.Headers[FieldInterface].value.(string)
+	member, memberOK := msg.Headers[FieldMember].value.(string)
+	path, pathOK := msg.Headers[FieldPath].value.(ObjectPath)
+	if !ifaceOK || !memberOK || !pathOK {
+		return
+	}
 	// as per http://dbus.freedesktop.org/doc/dbus-specification.html ,
 	// sender is optional for signals.
 	sender, _ := msg.Headers[FieldSender].value.(string)
@@ -474,7 +478,7 @@ func (conn *Conn) handleSignal(sequence Sequence, msg *Message) {
 	}
 	signal := &Signal{
 		Sender:   sender,
-		Path:     msg.Headers[FieldPath].value.(ObjectPath),
+		Path:     path,
 		Name:     iface + "." + member,
 		Body:     msg.Body,
 		Sequence: sequence,
