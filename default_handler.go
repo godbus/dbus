@@ -39,11 +39,15 @@ type defaultHandler struct {
 }
 
 func (h *defaultHandler) PathExists(path ObjectPath) bool {
+	h.RLock()
+	defer h.RUnlock()
 	_, ok := h.objects[path]
 	return ok
 }
 
 func (h *defaultHandler) introspectPath(path ObjectPath) string {
+	h.RLock()
+	defer h.RUnlock()
 	subpath := make(map[string]struct{})
 	var xml bytes.Buffer
 	xml.WriteString("<node>")
@@ -79,12 +83,14 @@ func (h *defaultHandler) LookupObject(path ObjectPath) (ServerObject, bool) {
 	for len(path) > 0 {
 		object, ok = h.objects[path]
 		if ok {
+			object.mu.RLock()
 			for name, iface := range object.interfaces {
 				// Only include this handler if it registered for the subtree
 				if iface.isFallbackInterface() {
 					subtreeObject.interfaces[name] = iface
 				}
 			}
+			object.mu.RUnlock()
 			break
 		}
 
