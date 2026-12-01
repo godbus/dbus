@@ -484,3 +484,34 @@ func TestRaceInExport(t *testing.T) {
 	}()
 	wg.Wait()
 }
+
+func TestConcurrentExportUnexportAndIntrospection(t *testing.T) {
+	handler := NewDefaultHandler()
+	bus := &Conn{handler: handler}
+	const path ObjectPath = "/org/example"
+	var wg sync.WaitGroup
+	for _, name := range []string{"org.example.One", "org.example.Two"} {
+		wg.Add(1)
+		go func(iface string) {
+			defer wg.Done()
+			for i := 0; i < 100; i++ {
+				if err := bus.ExportSubtree(&X{}, path, iface); err != nil {
+					t.Error(err)
+					return
+				}
+				if err := bus.Export(nil, path, iface); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		}(name)
+	}
+	for i := 0; i < 100; i++ {
+		handler.LookupObject(path + "/child")
+		handler.introspectPath("/")
+	}
+	wg.Wait()
+	if handler.PathExists(path) {
+		t.Fatal("the last unexport should remove the empty object")
+	}
+}
