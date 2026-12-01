@@ -145,15 +145,14 @@ func (conn *Conn) decodeArguments(m Method, sender string, msg *Message) ([]any,
 // handleCall handles the given method call (i.e. looks if it's one of the
 // pre-implemented ones and searches for a corresponding handler if not).
 func (conn *Conn) handleCall(msg *Message) {
-	name := msg.Headers[FieldMember].value.(string)
-	path := msg.Headers[FieldPath].value.(ObjectPath)
+	name, hasMember := msg.Headers[FieldMember].value.(string)
+	path, hasPath := msg.Headers[FieldPath].value.(ObjectPath)
+	if !hasMember || !hasPath || !path.IsValid() {
+		return
+	}
 	ifaceName, _ := msg.Headers[FieldInterface].value.(string)
 	sender, hasSender := msg.Headers[FieldSender].value.(string)
 	serial := msg.serial
-
-	if len(name) == 0 {
-		conn.sendError(ErrMsgUnknownMethod, sender, serial)
-	}
 
 	if ifaceName == "org.freedesktop.DBus.Peer" {
 		switch name {
@@ -164,6 +163,10 @@ func (conn *Conn) handleCall(msg *Message) {
 		default:
 			conn.sendError(MakeUnknownMethodError(name), sender, serial)
 		}
+		return
+	}
+	if len(name) == 0 {
+		conn.sendError(ErrMsgUnknownMethod, sender, serial)
 		return
 	}
 
