@@ -44,16 +44,16 @@ jobs:
         go-version-file: go.mod # Only used when go-version is empty.
 
     - name: Install dbus
-      run: sudo apt-get update && sudo apt-get install dbus dbus-x11
+      run: sudo apt-get update && sudo apt-get install dbus
 
     - name: Build
       run: go build -race -v ./...
 
     - name: Test
-      run: go test -race -v ./...
+      run: dbus-run-session -- go test -race -v ./...
 
     - name: Test with godbus_no_tcp build tag
-      run: go test -race -v -tags godbus_no_tcp ./...
+      run: dbus-run-session -- go test -race -v -tags godbus_no_tcp ./...
 
   codespell:
     runs-on: ubuntu-24.04
