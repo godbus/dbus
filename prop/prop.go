@@ -201,7 +201,11 @@ func Export(
 	conn *dbus.Conn, path dbus.ObjectPath, props Map,
 ) (*Properties, error) {
 	p := &Properties{m: copyProps(props), conn: conn, path: path}
-	if err := conn.Export(p, path, "org.freedesktop.DBus.Properties"); err != nil {
+	if err := conn.ExportMethodTable(map[string]any{
+		"Get":    p.Get,
+		"GetAll": p.GetAll,
+		"Set":    p.Set,
+	}, path, "org.freedesktop.DBus.Properties"); err != nil {
 		return nil, err
 	}
 	return p, nil
