@@ -1,18 +1,15 @@
 package dbus
 
-import "testing"
+import (
+	"bytes"
+	"testing"
+)
 
 func TestMessage_validateHeader(t *testing.T) {
 	tcs := []struct {
 		msg Message
 		err error
 	}{
-		{
-			msg: Message{
-				Flags: 0xFF,
-			},
-			err: InvalidMessageError("invalid flags"),
-		},
 		{
 			msg: Message{
 				Type: 0xFF,
@@ -106,5 +103,35 @@ func TestMessage_validateHeader(t *testing.T) {
 				t.Errorf("expected error %q, got %q", tc.err, err)
 			}
 		})
+	}
+}
+
+func TestDecodeMessageUnknownFlags(t *testing.T) {
+	msg := &Message{
+		Type: TypeMethodCall,
+		Headers: map[HeaderField]Variant{
+			FieldPath:   MakeVariant(ObjectPath("/org/freedesktop/ScreenSaver")),
+			FieldMember: MakeVariant("Inhibit"),
+		},
+		serial: 1,
+	}
+	buf := new(bytes.Buffer)
+	if err := msg.EncodeTo(buf, nativeEndian); err != nil {
+		t.Fatal(err)
+	}
+	// The third byte of a message holds its flags.
+	const unknown = 0x40
+	buf.Bytes()[2] |= unknown | byte(FlagNoReplyExpected)
+
+	got, err := DecodeMessage(buf)
+	if err != nil {
+		t.Fatalf("a message with an unknown flag must be accepted, got %q", err)
+	}
+	if got.Flags != unknown|FlagNoReplyExpected {
+		t.Errorf("got flags %#x", got.Flags)
+	}
+	// The connection checks received messages with IsValid as well.
+	if err := got.IsValid(); err != nil {
+		t.Errorf("IsValid: %q", err)
 	}
 }

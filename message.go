@@ -296,10 +296,9 @@ func (msg *Message) IsValid() error {
 	return msg.EncodeTo(io.Discard, nativeEndian)
 }
 
+// validateHeader doesn't check the flags: the specification says that unknown
+// flags must be ignored.
 func (msg *Message) validateHeader() error {
-	if msg.Flags & ^(FlagNoAutoStart|FlagNoReplyExpected|FlagAllowInteractiveAuthorization) != 0 {
-		return InvalidMessageError("invalid flags")
-	}
 	if msg.Type == 0 || msg.Type >= typeMax {
 		return InvalidMessageError("invalid message type")
 	}
