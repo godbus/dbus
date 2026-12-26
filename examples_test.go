@@ -50,3 +50,45 @@ func ExampleObject_Go() {
 		fmt.Println(v)
 	}
 }
+
+// A D-Bus struct contains ordered fields. Store matches them to exported
+// Go struct fields by position.
+func ExampleStore_struct() {
+	body := []any{[]any{"Headphones", true}}
+
+	var device struct {
+		Name      string
+		Connected bool
+	}
+	if err := Store(body, &device); err != nil {
+		panic(err)
+	}
+	fmt.Println(device.Name, device.Connected)
+	// Output: Headphones true
+}
+
+// A dictionary of variants (a{sv}) has named entries. Store it in a map,
+// then unpack each variant into the corresponding Go field.
+func ExampleStore_dictionary() {
+	body := []any{map[string]Variant{
+		"Connected": MakeVariant(true),
+		"Name":      MakeVariant("Headphones"),
+	}}
+
+	var properties map[string]Variant
+	if err := Store(body, &properties); err != nil {
+		panic(err)
+	}
+	var device struct {
+		Name      string
+		Connected bool
+	}
+	if err := properties["Name"].Store(&device.Name); err != nil {
+		panic(err)
+	}
+	if err := properties["Connected"].Store(&device.Connected); err != nil {
+		panic(err)
+	}
+	fmt.Println(device.Name, device.Connected)
+	// Output: Headphones true
+}
