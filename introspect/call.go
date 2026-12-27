@@ -26,3 +26,17 @@ func Call(o dbus.BusObject) (*Node, error) {
 	}
 	return &node, nil
 }
+
+// Implements reports whether o advertises iface. It returns false if introspection fails.
+func Implements(o dbus.BusObject, iface string) bool {
+	node, err := Call(o)
+	if err != nil {
+		return false
+	}
+	for _, i := range node.Interfaces {
+		if i.Name == iface {
+			return true
+		}
+	}
+	return false
+}
