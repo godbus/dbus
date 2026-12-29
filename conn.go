@@ -397,16 +397,12 @@ func (conn *Conn) inWorker() {
 	for {
 		msg, err := conn.ReadMessage()
 		if err != nil {
-			if _, ok := err.(InvalidMessageError); !ok {
-				// Some read error occurred (usually EOF); we can't really do
-				// anything but to shut down all stuff and returns errors to all
-				// pending replies.
-				conn.Close()
-				conn.calls.finalizeAllWithError(sequenceGen, err)
-				return
-			}
-			// invalid messages are ignored
-			continue
+			// A read or decode error (including an invalid message) means the
+			// stream cannot be followed. Shut down all stuff and return errors
+			// to all pending replies.
+			conn.Close()
+			conn.calls.finalizeAllWithError(sequenceGen, err)
+			return
 		}
 		conn.eavesdroppedLck.Lock()
 		if conn.eavesdropped != nil {
